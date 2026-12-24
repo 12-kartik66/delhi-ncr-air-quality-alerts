@@ -41,9 +41,9 @@ midnight IST lands on the correct day.
 
 ## M2: Baselines and backtest (6 h)
 
-- [ ] Rolling-origin backtest code
-- [ ] Persistence and 7-day average baselines
-- [ ] Results by station, season and high-pollution days
+- [x] Rolling-origin backtest code
+- [x] Persistence and 7-day average baselines
+- [x] Results by station, season and high-pollution days
 
 **Done when:** one command prints the baseline table and saves it to `reports/`.
 
