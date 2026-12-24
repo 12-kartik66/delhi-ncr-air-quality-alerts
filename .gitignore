@@ -11,7 +11,7 @@ __pycache__/
 .ruff_cache/
 
 # Data and models (rebuilt by scripts)
-data/
+/data/
 mlruns/
 mlflow.db
 

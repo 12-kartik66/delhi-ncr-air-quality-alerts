@@ -28,14 +28,21 @@ deep learning, a mobile app.
 - Credit OpenAQ, the original station owners and Open-Meteo (CC BY 4.0) in the app.
 
 **Go/no-go check in M1:** if fewer than 5 stations have at least 70% of hours available
-since January 2024, stop and discuss other sources with me.
+since 1 March 2025, stop and discuss other sources with me.
+
+The first version of this check used January 2024 and **failed**: OpenAQ has no CPCB data
+for our stations from January 2024 to 18 February 2025. We agreed to start on 1 March 2025.
+Faridabad (Sector 11) is an agreed exception to the 70% rule, so the city is covered.
 
 ### Cleaning rules
 
 - Reject negative values and impossible spikes. Keep the raw value and record the reason.
 - Flag a sensor stuck on the same value for 6 hours or more.
 - A daily average needs at least **16 valid hours**. Otherwise it is missing.
-- Confirm whether each timestamp marks the start or end of the hour, and test it.
+- OpenAQ archive timestamps mark the **end** of the period. We store the **start** of each
+  hour, in UTC. Hours follow the Indian clock, so they start at half past in UTC.
+- CPCB data arrives every 15 minutes. Average it into hours first. An hour counts if it has
+  at least one valid reading.
 
 ## 3. The leakage trap (read this twice)
 
@@ -59,13 +66,14 @@ All features use data up to 18:00 IST on the forecast day.
 | Group | Features |
 |---|---|
 | Recent pollution | Mean of last 6h, 24h and 72h, last 24h maximum, change against the day before |
-| Weather forecast for tomorrow | Wind speed, wind direction as sine and cosine, temperature, humidity, rain, boundary layer height if available |
+| Weather forecast for tomorrow | Wind speed, wind direction as sine and cosine, temperature, humidity, rain |
 | Neighbours | Average of the other NCR stations over the last 24h |
 | Calendar | Day of year as sine and cosine, weekday, days to Diwali |
 | Station | Station ID as a category |
 
-Low wind and a shallow boundary layer trap pollution near the ground, so expect
-those two to matter.
+Low wind and a shallow boundary layer trap pollution near the ground. The Previous Runs API
+returned no boundary layer height when checked in Dec 2026, so v1 leaves it out. Do not
+replace it with observed values: that would be a leak.
 
 ## 5. Model
 
@@ -81,13 +89,14 @@ adjust its width using a separate later period, not the test period.
 Use **rolling-origin** evaluation: train on the past, test on the next month, move forward.
 
 ```
-Train: Jan 2024 ... Sep 2025              -> Test: Oct 2025
-Train: Jan 2024 ... Oct 2025              -> Test: Nov 2025
-Train: Jan 2024 ... Nov 2025              -> Test: Dec 2025   and so on
+Train: Mar 2025 ... Sep 2025              -> Test: Oct 2025
+Train: Mar 2025 ... Oct 2025              -> Test: Nov 2025
+Train: Mar 2025 ... Nov 2025              -> Test: Dec 2025   and so on
 ```
 
 Report MAE per station, per season and on days above 120 µg/m³. Winter results matter
-most. State clearly that only a few winters of data exist.
+most. State clearly that the data holds only one full winter (2025-26) plus part of the
+next, so only tests from October 2026 have a full past winter to learn from.
 
 ## 6. Categories and alerts
 
