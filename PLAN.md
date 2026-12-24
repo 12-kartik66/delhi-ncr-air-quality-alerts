@@ -20,8 +20,8 @@ About 56 hours in total, or roughly 6 weeks at 10 hours a week. Hours are rough 
 ## M0: Setup (3 h)
 
 - [x] Create the repo, `pyproject.toml` with uv, and the folder structure
-- [ ] Docker Compose with PostgreSQL, plus Alembic
-- [ ] `.gitignore`, `.env.example`, ruff, pytest, CI workflow
+- [x] Docker Compose with PostgreSQL, plus Alembic
+- [x] `.gitignore`, `.env.example`, ruff, pytest, CI workflow
 
 **Done when:** PostgreSQL is healthy, migrations run and CI is green.
 
