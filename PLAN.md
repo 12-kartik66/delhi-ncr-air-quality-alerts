@@ -51,10 +51,10 @@ midnight IST lands on the correct day.
 
 ## M3: Forecast model (8 h)
 
-- [ ] Feature builder that takes a cutoff time
-- [ ] LightGBM with three quantiles, tracked in MLflow
-- [ ] Check the 80% range and adjust it if needed
-- [ ] Ablation: without weather, then with weather
+- [x] Feature builder that takes a cutoff time
+- [x] LightGBM with three quantiles, tracked in MLflow
+- [x] Check the 80% range and adjust it if needed
+- [x] Ablation: without weather, then with weather
 
 **Done when:** the model is compared with both baselines, and a test proves that changing
 data after 18:00 does not change any feature.

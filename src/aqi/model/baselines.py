@@ -1,5 +1,6 @@
 """Simple forecasts that the real model has to beat (SPEC section 5)."""
 
+import numpy as np
 import pandas as pd
 
 # Same rule as a daily average: at least 16 of every 24 hours must be valid.
@@ -14,8 +15,10 @@ LOOKBACK_HOURS = max(BASELINES.values())
 
 def recent_average(known: pd.Series, cutoff: pd.Timestamp, hours: int) -> float:
     """Average of the last `hours` before the cutoff, or NaN if too many are missing."""
-    window = known[known.index >= cutoff - pd.Timedelta(hours=hours)].dropna()
-    return window.mean() if len(window) >= MIN_VALID_SHARE * hours else float("nan")
+    first = known.index.searchsorted(cutoff - pd.Timedelta(hours=hours))
+    values = known.to_numpy()[first:]
+    values = values[~np.isnan(values)]
+    return float(values.mean()) if len(values) >= MIN_VALID_SHARE * hours else float("nan")
 
 
 def predict(known: pd.Series, cutoff: pd.Timestamp) -> dict[str, float]:

@@ -7,6 +7,7 @@ from sqlalchemy import Connection, text
 
 from aqi.ingest.clean import STUCK_HOURS, clean, daily_average
 from aqi.ingest.openaq import IST
+from aqi.ingest.weather import LEAD_DAYS, VARIABLES
 
 CUTOFF_HOUR = 18
 
@@ -27,6 +28,17 @@ def load_hours(conn: Connection) -> dict[int, pd.DataFrame]:
         int(station_id): group.set_index("hour_start")[["raw_value", "quality_flag"]]
         for station_id, group in frame.groupby("station_id")
     }
+
+
+def load_weather(conn: Connection) -> pd.DataFrame:
+    """Archived forecasts, one row per station and hour. Only the leak-free lead time."""
+    columns = ", ".join(f"(values->>'{v}')::float AS {v}" for v in VARIABLES)
+    query = text(
+        f"SELECT station_id, valid_ts_utc, {columns} FROM weather_forecasts WHERE lead_days = :lead"
+    )
+    frame = pd.read_sql(query, conn, params={"lead": LEAD_DAYS})
+    frame["valid_ts_utc"] = pd.to_datetime(frame["valid_ts_utc"], utc=True)
+    return frame
 
 
 def cutoff_for(target: date) -> pd.Timestamp:

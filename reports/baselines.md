@@ -36,15 +36,15 @@ Created by `uv run python -m aqi.model.backtest`. Do not edit by hand.
 | Station | Station-days | persistence | seven_day |
 |---|---|---|---|
 | DTU, Delhi | 365 | 26.9 | 29.1 |
+| Vasundhara, Ghaziabad | 281 | 30.1 | 29.8 |
 | Dwarka Sector 8, Delhi | 362 | 25.9 | 27.3 |
 | Sector 1, Noida | 295 | 28.8 | 28.5 |
 | Knowledge Park V, Greater Noida | 357 | 31.4 | 30.2 |
 | US Embassy, Delhi | 383 | 23.6 | 27.1 |
 | Nehru Nagar, Delhi | 365 | 28.0 | 30.4 |
-| Sanjay Nagar, Ghaziabad | 352 | 23.0 | 28.0 |
-| Vasundhara, Ghaziabad | 281 | 30.1 | 29.8 |
-| Gwal Pahari, Gurugram | 295 | 24.3 | 23.0 |
 | Sector 11, Faridabad | 296 | 29.6 | 30.7 |
+| Sanjay Nagar, Ghaziabad | 352 | 23.0 | 28.0 |
+| Gwal Pahari, Gurugram | 295 | 24.3 | 23.0 |
 
 ## By test month
 

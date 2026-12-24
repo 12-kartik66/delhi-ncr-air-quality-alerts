@@ -11,13 +11,20 @@ from pathlib import Path
 import pandas as pd
 
 from aqi.db import get_engine
+from aqi.features.build import build_table
 from aqi.ingest.openaq import STATIONS
 from aqi.model import baselines
-from aqi.model.data import cutoff_for, daily_targets, known_at, load_hours
+from aqi.model.calibrate import adjust, coverage, width_adjustment
+from aqi.model.data import load_hours, load_weather
+from aqi.model.train import FEATURES, FEATURES_NO_WEATHER, fit, predict
 
 FIRST_TEST_MONTH = date(2025, 10, 1)
 HIGH_POLLUTION = 120  # µg/m³
-REPORT = Path("reports/baselines.md")
+FIRST_RANGE_MONTH = date(2025, 7, 1)
+FULL_WINTER_FROM = date(2026, 10, 1)
+METHODS = [*baselines.BASELINES, "model_no_weather", "model"]
+BASELINE_REPORT = Path("reports/baselines.md")
+MODEL_REPORT = Path("reports/model.md")
 SEASONS = {
     "Winter (Dec-Feb)": (12, 1, 2),
     "Pre-monsoon (Mar-May)": (3, 4, 5),
@@ -48,19 +55,48 @@ def make_folds(first_test: date, last_day: date) -> Iterator[Fold]:
         start = next_month
 
 
-def baseline_table(hours_by_station: dict[int, pd.DataFrame], first: date) -> pd.DataFrame:
-    """One row per station and target day: both baseline forecasts and the real value."""
-    rows = []
-    for station_id, hours in hours_by_station.items():
-        targets = daily_targets(hours).dropna()
-        for day, actual in targets[targets.index >= first].items():
-            cutoff = cutoff_for(day)
-            known = known_at(hours, cutoff, baselines.LOOKBACK_HOURS)
-            forecast = baselines.predict(known, cutoff)
-            rows.append(
-                {"station_id": station_id, "target_date": day, "actual": actual, **forecast}
-            )
-    return pd.DataFrame(rows)
+@dataclass(frozen=True)
+class ModelResults:
+    table: pd.DataFrame  # test days, with every method's forecast and the adjusted range
+    unadjusted: pd.DataFrame  # the same forecasts before the range was adjusted
+
+
+def load_table() -> pd.DataFrame:
+    """Features, baselines and real values for every station and day in the database."""
+    with get_engine().connect() as conn:
+        hours, weather = load_hours(conn), load_weather(conn)
+    first = min(h.index[0] for h in hours.values()).date() + timedelta(days=1)
+    last = max(h.index[-1] for h in hours.values()).date()
+    days = list(pd.date_range(first, last, freq="D").date)
+    return build_table(hours, weather, days)
+
+
+def run_model(table: pd.DataFrame) -> ModelResults:
+    """Retrain for every month and forecast it, with and without weather.
+
+    Testing starts three months early. Those extra forecasts are not scored: they only
+    supply the first range adjustment.
+    """
+    last_day = table.dropna(subset=["actual"])["target_date"].max()
+    folds = list(make_folds(FIRST_RANGE_MONTH, last_day))
+    parts = []
+    for fold in folds:
+        train = table[table["target_date"] <= fold.train_end]
+        test = table[table["target_date"].between(fold.test_start, fold.test_end)]
+        forecast = predict(fit(train, FEATURES), test, FEATURES)
+        plain = predict(fit(train, FEATURES_NO_WEATHER), test, FEATURES_NO_WEATHER)
+        parts.append(test.join(forecast).assign(model_no_weather=plain["p50"]))
+    unadjusted = pd.concat(parts)
+
+    adjusted = []
+    for fold in folds:
+        if fold.test_start < FIRST_TEST_MONTH:
+            continue
+        rows = unadjusted[unadjusted["target_date"].between(fold.test_start, fold.test_end)]
+        adjusted.append(adjust(rows, width_adjustment(unadjusted, fold.train_end)))
+    final = pd.concat(adjusted)
+    final["model"] = final["p50"]
+    return ModelResults(final, unadjusted)
 
 
 def comparable(table: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
@@ -85,13 +121,43 @@ def section(title: str, scores: pd.DataFrame, label: str) -> list[str]:
     return [*lines, ""]
 
 
-def make_report(table: pd.DataFrame, methods: list[str]) -> str:
-    fair = comparable(table, methods).sort_values("target_date")
+def groupings(fair: pd.DataFrame) -> dict[str, pd.Series]:
+    """The ways results are split in both reports. The first item names the group column."""
     names = {s.id: f"{s.name}, {s.city}" for s in STATIONS}
     dates = pd.to_datetime(fair["target_date"])
     level = (fair["actual"] > HIGH_POLLUTION).map(
         {True: f"Above {HIGH_POLLUTION} µg/m³", False: f"{HIGH_POLLUTION} µg/m³ or below"}
     )
+    return {
+        "Overall": pd.Series("All", index=fair.index),
+        "High-pollution days": level,
+        "By season": dates.dt.month.map(SEASON_OF_MONTH),
+        "By station": fair["station_id"].map(names),
+        "By test month": dates.dt.strftime("%Y-%m"),
+    }
+
+
+LABELS = {
+    "Overall": "Group",
+    "High-pollution days": "Real value",
+    "By season": "Season",
+    "By station": "Station",
+    "By test month": "Month",
+}
+
+
+def error_sections(fair: pd.DataFrame, methods: list[str]) -> list[str]:
+    lines = []
+    for title, by in groupings(fair).items():
+        scores = score(fair, methods, by)
+        if title == "High-pollution days":
+            scores = scores.sort_index()
+        lines += section(title, scores, LABELS[title])
+    return lines
+
+
+def baseline_report(table: pd.DataFrame, methods: list[str]) -> str:
+    fair = comparable(table, methods).sort_values(["station_id", "target_date"])
     lines = [
         "# Baseline backtest",
         "",
@@ -105,26 +171,82 @@ def make_report(table: pd.DataFrame, methods: list[str]) -> str:
         f"- {len(table) - len(fair)} of {len(table)} station-days are left out because a"
         " baseline had too little recent data.",
         "",
-        *section("Overall", score(fair, methods, pd.Series("All", index=fair.index)), "Group"),
-        *section("High-pollution days", score(fair, methods, level).sort_index(), "Real value"),
-        *section("By season", score(fair, methods, dates.dt.month.map(SEASON_OF_MONTH)), "Season"),
-        *section("By station", score(fair, methods, fair["station_id"].map(names)), "Station"),
-        *section("By test month", score(fair, methods, dates.dt.strftime("%Y-%m")), "Month"),
+        *error_sections(fair, methods),
     ]
     return "\n".join(lines)
 
 
+def range_section(fair: pd.DataFrame, before: pd.DataFrame) -> list[str]:
+    lines = [
+        "## 80% range",
+        "",
+        "Share of real values inside the range. The goal is about 80%.",
+        "",
+        "| Group | Station-days | Before adjusting | After adjusting | Average width (µg/m³) |",
+        "|---|---|---|---|---|",
+    ]
+    for title in ("Overall", "High-pollution days", "By season"):
+        for name, rows in fair.groupby(groupings(fair)[title], sort=False):
+            width = (rows["p90"] - rows["p10"]).mean()
+            lines.append(
+                f"| {name} | {len(rows)} | {coverage(before.loc[rows.index]):.0f}%"
+                f" | {coverage(rows):.0f}% | {width:.0f} |"
+            )
+    return [*lines, ""]
+
+
+def headline_metrics(table: pd.DataFrame) -> dict[str, float]:
+    fair = comparable(table, METHODS)
+    high = fair[fair["actual"] > HIGH_POLLUTION]
+    metrics = {f"mae_{m}": (fair[m] - fair["actual"]).abs().mean() for m in METHODS}
+    metrics |= {f"mae_high_{m}": (high[m] - high["actual"]).abs().mean() for m in METHODS}
+    return {**metrics, "range_coverage": coverage(fair)}
+
+
+def model_report(results: ModelResults) -> str:
+    fair = comparable(results.table, METHODS).sort_values(["station_id", "target_date"])
+    high = fair[fair["actual"] > HIGH_POLLUTION]
+    winter = pd.Series("Before: no full winter to learn from", index=fair.index).mask(
+        fair["target_date"] >= FULL_WINTER_FROM, "After: one full winter to learn from"
+    )
+    lines = [
+        "# Model backtest",
+        "",
+        "Created by `uv run python -m aqi.model.backtest`. Do not edit by hand.",
+        "",
+        f"- Target days: {fair['target_date'].min()} to {fair['target_date'].max()}. The model"
+        " is retrained for each month on earlier days only.",
+        "- Numbers are mean absolute error (MAE) in µg/m³. Lower is better.",
+        "- `model` uses weather forecasts. `model_no_weather` is the same without them.",
+        "- All methods are scored on the same station-days.",
+        "- The data holds one full winter (2025-26) and part of the next.",
+        "- This assumes readings arrive on time. Late live data would make real results worse.",
+        "",
+        *error_sections(fair, METHODS),
+        *section("Before and after October 2026", score(fair, METHODS, winter), "Test period"),
+        "## Bias on high-pollution days",
+        "",
+        f"On days above {HIGH_POLLUTION} µg/m³, the average forecast minus the real value was"
+        f" {(high['model'] - high['actual']).mean():+.1f} µg/m³ for the model and"
+        f" {(high['persistence'] - high['actual']).mean():+.1f} for persistence."
+        " Negative means too low.",
+        "",
+        *range_section(fair, results.unadjusted),
+    ]
+    return "\n".join(lines)
+
+
+def save(report: str, path: Path) -> None:
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(report, encoding="utf-8", newline="\n")
+    print(f"{report}\nSaved {path}\n")
+
+
 def main() -> None:
-    with get_engine().connect() as conn:
-        hours = load_hours(conn)
-    # Baselines learn nothing, so every fold gives the same forecasts as one pass over all
-    # test days. The model in M3 is retrained for each fold from make_folds().
-    table = baseline_table(hours, FIRST_TEST_MONTH)
-    report = make_report(table, list(baselines.BASELINES))
-    REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(report, encoding="utf-8", newline="\n")
-    print(report)
-    print(f"Saved {REPORT}")
+    table = load_table()
+    tested = table[table["target_date"] >= FIRST_TEST_MONTH].dropna(subset=["actual"])
+    save(baseline_report(tested, list(baselines.BASELINES)), BASELINE_REPORT)
+    save(model_report(run_model(table)), MODEL_REPORT)
 
 
 if __name__ == "__main__":
