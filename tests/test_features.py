@@ -7,6 +7,7 @@ import pytest
 from aqi.features.build import (
     CALENDAR,
     POLLUTION,
+    RELATIVE,
     WEATHER,
     build_table,
     calendar_features,
@@ -37,7 +38,7 @@ def make_weather():
 def features(hours, weather=None):
     weather = make_weather() if weather is None else weather
     table = build_table(hours, weather, [TARGET])
-    return table[["station_id", *POLLUTION, *CALENDAR, *WEATHER]]
+    return table[["station_id", *POLLUTION, *RELATIVE, *CALENDAR, *WEATHER]]
 
 
 @pytest.fixture
@@ -92,3 +93,10 @@ def test_days_to_diwali():
     assert abs(calendar_features(date(2026, 5, 1))["days_to_diwali"]) == 30
     with pytest.raises(ValueError):
         calendar_features(date(2029, 1, 1))
+
+
+def test_relative_features_ignore_the_overall_level(hours):
+    tripled = {i: h.assign(raw_value=h["raw_value"] * 3) for i, h in hours.items()}
+    before, after = features(hours), features(tripled)
+    pd.testing.assert_frame_equal(before[RELATIVE], after[RELATIVE])
+    assert after["mean_24h"][0] == pytest.approx(3 * before["mean_24h"][0])

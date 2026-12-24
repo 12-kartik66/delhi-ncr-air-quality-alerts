@@ -78,6 +78,10 @@ All features use data up to 18:00 IST on the forecast day.
 | Calendar | Day of year as sine and cosine, weekday, days to Diwali |
 | Station | Station ID as a category |
 
+The model gets the recent-pollution and neighbour features **divided by the last 24 hours'
+average**, and predicts tomorrow relative to that average. Raw levels failed in M3: a model
+trained in summer expected high winter pollution to drop.
+
 Low wind and a shallow boundary layer trap pollution near the ground. The Previous Runs API
 returned no boundary layer height when checked in Dec 2026, so v1 leaves it out. Do not
 replace it with observed values: that would be a leak.

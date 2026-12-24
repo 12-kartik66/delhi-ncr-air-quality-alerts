@@ -8,20 +8,23 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from aqi.db import get_engine
-from aqi.features.build import build_table
+from aqi.features.build import WEATHER, build_table
 from aqi.ingest.openaq import STATIONS
 from aqi.model import baselines
 from aqi.model.calibrate import adjust, coverage, width_adjustment
 from aqi.model.data import load_hours, load_weather
-from aqi.model.train import FEATURES, FEATURES_NO_WEATHER, fit, predict
+from aqi.model.train import CHOSEN, VERSIONS, fit, predict
 
 FIRST_TEST_MONTH = date(2025, 10, 1)
 HIGH_POLLUTION = 120  # µg/m³
 FIRST_RANGE_MONTH = date(2025, 7, 1)
 FULL_WINTER_FROM = date(2026, 10, 1)
+# Versions are compared on months before this date. The rest is the final check.
+FINAL_CHECK_FROM = date(2026, 9, 1)
 METHODS = [*baselines.BASELINES, "model_no_weather", "model"]
 BASELINE_REPORT = Path("reports/baselines.md")
 MODEL_REPORT = Path("reports/model.md")
@@ -71,6 +74,23 @@ def load_table() -> pd.DataFrame:
     return build_table(hours, weather, days)
 
 
+def compare_versions(table: pd.DataFrame) -> pd.DataFrame:
+    """Middle forecast of every version, without ever looking at the final-check months."""
+    table = table[table["target_date"] < FINAL_CHECK_FROM]
+    parts = []
+    for fold in make_folds(FIRST_TEST_MONTH, FINAL_CHECK_FROM - timedelta(days=1)):
+        train = table[table["target_date"] <= fold.train_end]
+        test = table[table["target_date"].between(fold.test_start, fold.test_end)]
+        forecasts = {
+            name: predict(
+                fit(train, v.features, v.params, quantiles={"p50": 0.5}), test, v.features
+            )["p50"]
+            for name, v in VERSIONS.items()
+        }
+        parts.append(test.assign(**forecasts))
+    return pd.concat(parts)
+
+
 def run_model(table: pd.DataFrame) -> ModelResults:
     """Retrain for every month and forecast it, with and without weather.
 
@@ -79,12 +99,16 @@ def run_model(table: pd.DataFrame) -> ModelResults:
     """
     last_day = table.dropna(subset=["actual"])["target_date"].max()
     folds = list(make_folds(FIRST_RANGE_MONTH, last_day))
+    chosen = VERSIONS[CHOSEN]
+    no_weather = [f for f in chosen.features if f not in WEATHER]
     parts = []
     for fold in folds:
         train = table[table["target_date"] <= fold.train_end]
         test = table[table["target_date"].between(fold.test_start, fold.test_end)]
-        forecast = predict(fit(train, FEATURES), test, FEATURES)
-        plain = predict(fit(train, FEATURES_NO_WEATHER), test, FEATURES_NO_WEATHER)
+        forecast = predict(fit(train, chosen.features, chosen.params), test, chosen.features)
+        plain = predict(
+            fit(train, no_weather, chosen.params, quantiles={"p50": 0.5}), test, no_weather
+        )
         parts.append(test.join(forecast).assign(model_no_weather=plain["p50"]))
     unadjusted = pd.concat(parts)
 
@@ -195,6 +219,62 @@ def range_section(fair: pd.DataFrame, before: pd.DataFrame) -> list[str]:
     return [*lines, ""]
 
 
+def versions_section(compared: pd.DataFrame) -> list[str]:
+    methods = [*baselines.BASELINES, *VERSIONS]
+    fair = comparable(compared, methods)
+    errors = fair[methods].sub(fair["actual"], axis=0).abs()
+    high = errors[fair["actual"] > HIGH_POLLUTION]
+    lines = [
+        "## Choosing the version",
+        "",
+        f"MAE on {fair['target_date'].min()} to {fair['target_date'].max()} only"
+        f" ({len(fair)} station-days). The rule, set in advance: lowest overall MAE wins.",
+        "",
+        "| Version | Description | Overall | Above 120 µg/m³ |",
+        "|---|---|---|---|",
+    ]
+    for m in methods:
+        text = VERSIONS[m].description if m in VERSIONS else "Baseline"
+        name = f"**{m}** (chosen)" if m == CHOSEN else m
+        lines.append(f"| {name} | {text} | {errors[m].mean():.2f} | {high[m].mean():.2f} |")
+    return [*lines, ""]
+
+
+def improvement_range(fair: pd.DataFrame) -> tuple[float, float]:
+    """95% range for how much lower the model's MAE is than persistence.
+
+    Stations move together and so do neighbouring days, so whole weeks are resampled
+    instead of single rows. Otherwise the range would look far too certain.
+    """
+    actual = fair["actual"]
+    gain = (fair["persistence"] - actual).abs() - (fair["model"] - actual).abs()
+    week = pd.to_datetime(fair["target_date"]).dt.to_period("W")
+    weekly = gain.groupby(week).agg(["sum", "size"]).to_numpy()
+    picks = np.random.default_rng(0).integers(len(weekly), size=(5000, len(weekly)))
+    totals = weekly[picks].sum(axis=1)
+    low, high = np.percentile(totals[:, 0] / totals[:, 1], [2.5, 97.5])
+    return float(low), float(high)
+
+
+def final_check_section(fair: pd.DataFrame) -> list[str]:
+    final = fair[fair["target_date"] >= FINAL_CHECK_FROM]
+    high = final["actual"] > HIGH_POLLUTION
+    everything = pd.Series("All days", index=final.index)
+    bad_days = pd.Series(f"Days above {HIGH_POLLUTION} µg/m³", index=final.index[high])
+    table = pd.concat([score(final, METHODS, everything), score(final[high], METHODS, bad_days)])
+    low, up = improvement_range(final)
+    return [
+        *section("Final check", table, "Group"),
+        f"Target days from {final['target_date'].min()}, not used to choose the version. MAE is"
+        f" lower than persistence by {(table['persistence'] - table['model']).iloc[0]:.1f}"
+        f" (95% range {low:.1f} to {up:.1f}, resampling whole weeks).",
+        "",
+        "These months are not perfectly unseen: the first model's scores for them were known"
+        " before the new versions were designed. Live forecasts are the only fully unseen test.",
+        "",
+    ]
+
+
 def headline_metrics(table: pd.DataFrame) -> dict[str, float]:
     fair = comparable(table, METHODS)
     high = fair[fair["actual"] > HIGH_POLLUTION]
@@ -203,7 +283,7 @@ def headline_metrics(table: pd.DataFrame) -> dict[str, float]:
     return {**metrics, "range_coverage": coverage(fair)}
 
 
-def model_report(results: ModelResults) -> str:
+def model_report(results: ModelResults, compared: pd.DataFrame) -> str:
     fair = comparable(results.table, METHODS).sort_values(["station_id", "target_date"])
     high = fair[fair["actual"] > HIGH_POLLUTION]
     winter = pd.Series("Before: no full winter to learn from", index=fair.index).mask(
@@ -219,9 +299,12 @@ def model_report(results: ModelResults) -> str:
         "- Numbers are mean absolute error (MAE) in µg/m³. Lower is better.",
         "- `model` uses weather forecasts. `model_no_weather` is the same without them.",
         "- All methods are scored on the same station-days.",
+        "- Tables after the first two cover all months, including those used to choose.",
         "- The data holds one full winter (2025-26) and part of the next.",
         "- This assumes readings arrive on time. Late live data would make real results worse.",
         "",
+        *final_check_section(fair),
+        *versions_section(compared),
         *error_sections(fair, METHODS),
         *section("Before and after October 2026", score(fair, METHODS, winter), "Test period"),
         "## Bias on high-pollution days",
@@ -246,7 +329,7 @@ def main() -> None:
     table = load_table()
     tested = table[table["target_date"] >= FIRST_TEST_MONTH].dropna(subset=["actual"])
     save(baseline_report(tested, list(baselines.BASELINES)), BASELINE_REPORT)
-    save(model_report(run_model(table)), MODEL_REPORT)
+    save(model_report(run_model(table), compare_versions(table)), MODEL_REPORT)
 
 
 if __name__ == "__main__":

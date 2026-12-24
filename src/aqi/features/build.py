@@ -15,6 +15,7 @@ from aqi.model import baselines
 from aqi.model.data import cutoff_for, daily_targets, known_at
 
 POLLUTION = ["mean_6h", "mean_24h", "mean_72h", "max_24h", "change_24h", "neighbours_24h"]
+RELATIVE = ["ratio_6h", "ratio_72h", "ratio_max", "ratio_day_before", "ratio_neighbours"]
 WEATHER = ["wind_speed", "wind_sin", "wind_cos", "temperature", "humidity", "rain"]
 CALENDAR = ["year_sin", "year_cos", "weekday", "days_to_diwali"]
 STATION = ["station"]
@@ -111,12 +112,28 @@ def add_neighbours(table: pd.DataFrame) -> pd.DataFrame:
     return table.assign(neighbours_24h=(total - own.fillna(0)) / others.where(others > 0))
 
 
+def add_relative(table: pd.DataFrame) -> pd.DataFrame:
+    """Pollution features divided by the last 24 hours' average.
+
+    "The last 6 hours were 1.3 times the daily average" means the same in summer and
+    winter. "200 µg/m³" does not.
+    """
+    level = table["mean_24h"]
+    return table.assign(
+        ratio_6h=table["mean_6h"] / level,
+        ratio_72h=table["mean_72h"] / level,
+        ratio_max=table["max_24h"] / level,
+        ratio_day_before=(level - table["change_24h"]) / level,
+        ratio_neighbours=table["neighbours_24h"] / level,
+    )
+
+
 def build_table(
     hours_by_station: dict[int, pd.DataFrame], weather: pd.DataFrame, days: list[date]
 ) -> pd.DataFrame:
     """Features, baselines and real values for every station and target day."""
     parts = [station_rows(i, hours, days) for i, hours in hours_by_station.items()]
-    table = add_neighbours(pd.concat(parts, ignore_index=True))
+    table = add_relative(add_neighbours(pd.concat(parts, ignore_index=True)))
     table = table.merge(weather_features(weather), on=["station_id", "target_date"], how="left")
     table["station"] = pd.Categorical(table["station_id"], categories=[s.id for s in STATIONS])
     return table
