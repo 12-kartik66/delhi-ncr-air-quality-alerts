@@ -164,7 +164,9 @@ Open-Meteo --/                |                   |
 ```
 
 Scheduled GitHub Actions run the jobs, because it is free and visible to recruiters.
-Scheduled runs can start late, so each job checks what is missing and catches up.
+Scheduled runs can start late, so each job checks what is missing and catches up. A late run
+uses the same 18:00 data. Readings and real values catch up for 10 days, but a forecast is
+never written for a day that is already over: a missed forecast stays missing.
 If the latest readings are more than 6 hours old, mark the forecast `stale` and do not
 send alerts based on it.
 

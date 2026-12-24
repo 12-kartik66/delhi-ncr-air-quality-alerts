@@ -1,0 +1,23 @@
+{
+  "settings": "relative_simple",
+  "features": [
+    "ratio_6h",
+    "ratio_72h",
+    "ratio_max",
+    "ratio_day_before",
+    "ratio_neighbours",
+    "year_sin",
+    "year_cos",
+    "weekday",
+    "days_to_diwali",
+    "station",
+    "wind_speed",
+    "wind_sin",
+    "wind_cos",
+    "temperature",
+    "humidity",
+    "rain"
+  ],
+  "trained_to": "2026-12-24",
+  "range_adjustment": 0.06271264833947487
+}

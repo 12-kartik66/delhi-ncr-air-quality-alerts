@@ -135,5 +135,8 @@ def build_table(
     parts = [station_rows(i, hours, days) for i, hours in hours_by_station.items()]
     table = add_relative(add_neighbours(pd.concat(parts, ignore_index=True)))
     table = table.merge(weather_features(weather), on=["station_id", "target_date"], how="left")
-    table["station"] = pd.Categorical(table["station_id"], categories=[s.id for s in STATIONS])
+    table[WEATHER] = table[WEATHER].astype(float)  # not numeric if no weather matched at all
+    ids = [s.id for s in STATIONS]
+    known = table["station_id"].where(table["station_id"].isin(ids))
+    table["station"] = pd.Categorical(known, categories=ids)
     return table

@@ -1,0 +1,10 @@
+{"meta": {"page": 1, "limit": 1000, "found": 3}, "results": [
+  {"value": 223.0, "period": {"label": "raw", "interval": "00:15:00",
+    "datetimeFrom": {"utc": "2026-12-23T10:30:00Z", "local": "2026-12-23T16:00:00+05:30"},
+    "datetimeTo": {"utc": "2026-12-23T10:45:00Z", "local": "2026-12-23T16:15:00+05:30"}}},
+  {"value": 223.0, "period": {"label": "raw", "interval": "00:15:00",
+    "datetimeFrom": {"utc": "2026-12-23T10:45:00Z", "local": "2026-12-23T16:15:00+05:30"},
+    "datetimeTo": {"utc": "2026-12-23T11:00:00Z", "local": "2026-12-23T16:30:00+05:30"}}},
+  {"value": null, "period": {"label": "raw", "interval": "00:15:00",
+    "datetimeFrom": {"utc": "2026-12-23T11:00:00Z", "local": "2026-12-23T16:30:00+05:30"},
+    "datetimeTo": {"utc": "2026-12-23T11:15:00Z", "local": "2026-12-23T16:45:00+05:30"}}}]}

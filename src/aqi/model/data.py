@@ -1,6 +1,6 @@
 """Load readings, and answer one question safely: what was known at 18:00?"""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 from sqlalchemy import Connection, text
@@ -16,10 +16,16 @@ CUTOFF_HOUR = 18
 SINGLE_HOUR_FLAGS = ["not_positive", "too_high"]
 
 
-def load_hours(conn: Connection) -> dict[int, pd.DataFrame]:
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+def load_hours(conn: Connection, since: datetime = LONG_AGO) -> dict[int, pd.DataFrame]:
     """Hourly readings per station, indexed by hour start in Indian time."""
-    query = text("SELECT station_id, ts_utc, raw_value, quality_flag FROM readings ORDER BY 1, 2")
-    frame = pd.read_sql(query, conn)
+    query = text(
+        "SELECT station_id, ts_utc, raw_value, quality_flag FROM readings"
+        " WHERE ts_utc >= :since ORDER BY 1, 2"
+    )
+    frame = pd.read_sql(query, conn, params={"since": since})
     frame["hour_start"] = pd.to_datetime(frame["ts_utc"], utc=True).dt.tz_convert(IST)
     frame["quality_flag"] = frame["quality_flag"].where(
         frame["quality_flag"].isin(SINGLE_HOUR_FLAGS), None
@@ -30,13 +36,14 @@ def load_hours(conn: Connection) -> dict[int, pd.DataFrame]:
     }
 
 
-def load_weather(conn: Connection) -> pd.DataFrame:
+def load_weather(conn: Connection, since: datetime = LONG_AGO) -> pd.DataFrame:
     """Archived forecasts, one row per station and hour. Only the leak-free lead time."""
     columns = ", ".join(f"(values->>'{v}')::float AS {v}" for v in VARIABLES)
     query = text(
-        f"SELECT station_id, valid_ts_utc, {columns} FROM weather_forecasts WHERE lead_days = :lead"
+        f"SELECT station_id, valid_ts_utc, {columns} FROM weather_forecasts"
+        " WHERE lead_days = :lead AND valid_ts_utc >= :since"
     )
-    frame = pd.read_sql(query, conn, params={"lead": LEAD_DAYS})
+    frame = pd.read_sql(query, conn, params={"lead": LEAD_DAYS, "since": since})
     frame["valid_ts_utc"] = pd.to_datetime(frame["valid_ts_utc"], utc=True)
     return frame
 

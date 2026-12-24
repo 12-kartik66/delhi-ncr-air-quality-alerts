@@ -4,10 +4,7 @@ Train on all data, and record the run in MLflow: uv run python -m aqi.model.trai
 See the runs with: uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
 """
 
-import json
-import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import lightgbm as lgb
 import numpy as np
@@ -70,7 +67,7 @@ CHOSEN = "relative_simple"  # lowest error on Oct 2025 to Aug 2026, see reports/
 TRACKING_URI = "sqlite:///mlflow.db"
 EXPERIMENT = "delhi-ncr-pm25"
 
-Models = dict[str, lgb.LGBMRegressor]
+Models = dict[str, lgb.LGBMRegressor | lgb.Booster]
 
 
 def fit(
@@ -104,7 +101,7 @@ def predict(models: Models, table: pd.DataFrame, features: list[str]) -> pd.Data
 def main() -> None:
     import mlflow
 
-    from aqi.model import backtest
+    from aqi.model import backtest, registry
     from aqi.model.calibrate import width_adjustment
 
     table = backtest.load_table()
@@ -113,24 +110,27 @@ def main() -> None:
     version = VERSIONS[CHOSEN]
     models = fit(table, version.features, version.params)
     info = {
-        "version": CHOSEN,
+        "settings": CHOSEN,
         "features": version.features,
         "trained_to": last_day.isoformat(),
         "range_adjustment": width_adjustment(results.unadjusted, last_day),
     }
 
+    name = f"{last_day}-{CHOSEN}"
+    folder = registry.save(name, models, info)
+
     mlflow.set_tracking_uri(TRACKING_URI)
     mlflow.set_experiment(EXPERIMENT)
-    with mlflow.start_run() as run, tempfile.TemporaryDirectory() as folder:
+    with mlflow.start_run(run_name=name) as run:
         mlflow.log_params(
             {**PARAMS, **version.params, **{k: v for k, v in info.items() if k != "features"}}
         )
         mlflow.log_metrics(backtest.headline_metrics(results.table))
-        for name, model in models.items():
-            model.booster_.save_model(Path(folder) / f"{name}.txt")
-        (Path(folder) / "info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
-        mlflow.log_artifacts(folder, "model")
-        print(f"Saved MLflow run {run.info.run_id}, trained on data up to {last_day}")
+        mlflow.log_artifacts(str(folder), "model")
+        print(f"Saved MLflow run {run.info.run_id} and {folder}")
+    if registry.current_name() is None:
+        registry.set_current(name)
+    print(f"Live model: {registry.current_name()}")
 
 
 if __name__ == "__main__":

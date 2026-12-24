@@ -48,3 +48,10 @@ def test_comparing_versions_never_sees_the_final_check_months(monkeypatch):
     days = pd.date_range("2025-03-01", "2026-12-20", freq="D").date
     result = backtest.compare_versions(pd.DataFrame({"target_date": days}))
     assert max(seen) == max(result["target_date"]) == date(2026, 8, 31)
+
+
+def test_today_is_not_treated_as_a_finished_day():
+    days = [date(2026, 12, 24), date(2026, 12, 25)]
+    table = pd.DataFrame({"target_date": days, "actual": [100.0, 90.0]})
+    result = backtest.hide_unfinished(table, today=date(2026, 12, 25))
+    assert result["actual"].notna().tolist() == [True, False]

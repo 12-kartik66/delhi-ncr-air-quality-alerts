@@ -82,6 +82,9 @@ def fetch(client: httpx.Client, url: str, attempts: int = 5) -> bytes:
     for attempt in range(attempts):
         try:
             response = client.get(url)
+            if response.status_code == 429:  # too many requests: wait as long as we are told
+                time.sleep(min(60, int(response.headers.get("x-ratelimit-reset", 60))))
+                continue
             if response.status_code < 500:
                 response.raise_for_status()
                 return response.content

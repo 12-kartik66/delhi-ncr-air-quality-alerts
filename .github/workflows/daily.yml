@@ -1,0 +1,37 @@
+name: Daily forecast
+
+on:
+  schedule:
+    # Times are UTC. The first run is 18:20 in India. The others are 19:50 and 23:10: they
+    # catch up if the first one failed or readings came late. All are safe to repeat.
+    - cron: "50 12 * * *"
+    - cron: "20 14 * * *"
+    - cron: "40 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two at the same time.
+concurrency:
+  group: daily-forecast
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --no-dev
+      - run: uv run --no-sync alembic upgrade head
+      - run: uv run --no-sync python -m aqi.ingest.latest
+      # Still forecast and score if fetching failed: stale readings are marked as stale.
+      - if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m aqi.jobs.daily_forecast
+      - if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m aqi.jobs.score_yesterday

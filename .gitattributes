@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# LightGBM stores byte positions in its files, so git must never change their line endings.
+models/*/*.txt -text

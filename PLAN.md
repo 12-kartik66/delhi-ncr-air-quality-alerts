@@ -63,10 +63,10 @@ data after 18:00 does not change any feature.
 
 ## M4: Daily pipeline (7 h)
 
-- [ ] Jobs: latest readings, forecast, score yesterday
+- [x] Jobs: latest readings, forecast, score yesterday
 - [ ] Scheduled GitHub Actions workflow with catch-up
 - [ ] Hosted PostgreSQL (check current free-tier limits first)
-- [ ] `stale` handling when data is old
+- [x] `stale` handling when data is old
 
 **Done when:** it runs unattended for 3 days, and a second manual run creates no duplicates.
 

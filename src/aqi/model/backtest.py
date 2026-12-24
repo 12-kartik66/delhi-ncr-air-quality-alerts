@@ -13,7 +13,7 @@ import pandas as pd
 
 from aqi.db import get_engine
 from aqi.features.build import WEATHER, build_table
-from aqi.ingest.openaq import STATIONS
+from aqi.ingest.openaq import IST, STATIONS
 from aqi.model import baselines
 from aqi.model.calibrate import adjust, coverage, width_adjustment
 from aqi.model.data import load_hours, load_weather
@@ -64,6 +64,11 @@ class ModelResults:
     unadjusted: pd.DataFrame  # the same forecasts before the range was adjusted
 
 
+def hide_unfinished(table: pd.DataFrame, today: date) -> pd.DataFrame:
+    """Remove real values for today. From 16:00 it has 16 hours, but it is not over yet."""
+    return table.assign(actual=table["actual"].where(table["target_date"] < today))
+
+
 def load_table() -> pd.DataFrame:
     """Features, baselines and real values for every station and day in the database."""
     with get_engine().connect() as conn:
@@ -71,7 +76,7 @@ def load_table() -> pd.DataFrame:
     first = min(h.index[0] for h in hours.values()).date() + timedelta(days=1)
     last = max(h.index[-1] for h in hours.values()).date()
     days = list(pd.date_range(first, last, freq="D").date)
-    return build_table(hours, weather, days)
+    return hide_unfinished(build_table(hours, weather, days), pd.Timestamp.now(tz=IST).date())
 
 
 def compare_versions(table: pd.DataFrame) -> pd.DataFrame:
