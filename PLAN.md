@@ -29,10 +29,10 @@ About 56 hours in total, or roughly 6 weeks at 10 hours a week. Hours are rough 
 
 - [x] I create the OpenAQ key and put it in `.env`
 - [x] Coverage report for candidate NCR stations, then the **go/no-go check**
-- [ ] Backfill readings from the S3 archive since March 2025
-- [ ] Backfill archived weather forecasts with `previous_day_2`
-- [ ] Confirm the same weather fields are available live for tomorrow
-- [ ] Cleaning rules with tests
+- [x] Backfill readings from the S3 archive since March 2025
+- [x] Backfill archived weather forecasts with `previous_day_2`
+- [x] Confirm the same weather fields are available live for tomorrow
+- [x] Cleaning rules with tests
 
 **Done when:** running the backfill twice gives the same row count, and a test proves that
 midnight IST lands on the correct day.

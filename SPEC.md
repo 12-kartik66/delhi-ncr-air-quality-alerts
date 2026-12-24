@@ -36,8 +36,15 @@ Faridabad (Sector 11) is an agreed exception to the 70% rule, so the city is cov
 
 ### Cleaning rules
 
-- Reject negative values and impossible spikes. Keep the raw value and record the reason.
-- Flag a sensor stuck on the same value for 6 hours or more.
+- Reject an hour, keep its raw value and record the reason, if any of these is true:
+  - `not_positive`: a reading is 0 or below. Clean air in NCR is never exactly 0.
+  - `too_high`: a reading is 900 µg/m³ or more. In our data most of these came while other
+    stations were low, and codes such as 1191 and 1588 repeat across stations. This also
+    drops some possibly real readings on Diwali night, so those days may be understated.
+  - `spike`: one hour is over 3 times both neighbours and at least 150 µg/m³ above them.
+  - `stuck`: the same value for 6 hours or more.
+- The spike and stuck rules use later hours. When building features, clean only the hours
+  known at the cutoff.
 - A daily average needs at least **16 valid hours**. Otherwise it is missing.
 - OpenAQ archive timestamps mark the **end** of the period. We store the **start** of each
   hour, in UTC. Hours follow the Indian clock, so they start at half past in UTC.
@@ -130,7 +137,7 @@ The official AQI combines several pollutants, so ours is a **PM2.5 category** on
 
 Example message:
 
-> Gurugram, Sector 51: air is **likely to be Very Poor** tomorrow (24 Dec).
+> Gurugram, Gwal Pahari: air is **likely to be Very Poor** tomorrow (24 Dec).
 > Expected PM2.5: 165 µg/m³, range 120-230. Reply /stop to unsubscribe.
 
 - Build one `Notifier` interface. Start with **Telegram**, then add WhatsApp as a

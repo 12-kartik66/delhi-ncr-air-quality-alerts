@@ -49,6 +49,27 @@ CANDIDATES = [
 ]
 
 
+@dataclass(frozen=True)
+class Station(Candidate):
+    lat: float
+    lon: float
+
+
+# Chosen from reports/coverage.md. Sector 11 is an agreed exception to the 70% rule.
+STATIONS = [
+    Station(8118, "US Embassy", "Delhi", 28.63576, 77.22445),
+    Station(8365, "Nehru Nagar", "Delhi", 28.56789, 77.250515),
+    Station(5626, "DTU", "Delhi", 28.75005, 77.111262),
+    Station(6931, "Dwarka Sector 8", "Delhi", 28.571027, 77.071901),
+    Station(6986, "Knowledge Park V", "Greater Noida", 28.557054, 77.453663),
+    Station(6980, "Sector 1", "Noida", 28.589247, 77.321962),
+    Station(10919, "Sanjay Nagar", "Ghaziabad", 28.685382, 77.453839),
+    Station(5665, "Vasundhara", "Ghaziabad", 28.660335, 77.357256),
+    Station(10921, "Gwal Pahari", "Gurugram", 28.422681, 77.148944),
+    Station(10908, "Sector 11", "Faridabad", 28.376058, 77.315741),
+]
+
+
 def make_client() -> httpx.Client:
     return httpx.Client(timeout=10, limits=httpx.Limits(max_connections=WORKERS))
 
