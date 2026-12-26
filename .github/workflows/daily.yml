@@ -2,11 +2,10 @@ name: Daily forecast
 
 on:
   schedule:
-    # Times are UTC. The first run is 18:20 in India. The others are 19:50 and 23:10: they
-    # catch up if the first one failed or readings came late. All are safe to repeat.
-    - cron: "50 12 * * *"
-    - cron: "20 14 * * *"
-    - cron: "40 17 * * *"
+    # Every hour from 12:20 to 23:20 in India (times here are UTC). GitHub started our runs
+    # 4 to 6 hours late on the first evening, so several are needed for one to land between
+    # 18:00 and midnight. Repeating the job is safe: a good forecast is never replaced.
+    - cron: "50 6-17 * * *"
   workflow_dispatch:
 
 permissions:
