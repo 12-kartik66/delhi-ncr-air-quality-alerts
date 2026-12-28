@@ -106,6 +106,17 @@ def run(
     return outcomes
 
 
+def check_coverage(outcomes: Sequence[Outcome]) -> None:
+    """Fail when fewer than half of the stations have a forecast.
+
+    Skipping stations is correct when a feed is down, but it must not look like success.
+    Call this after saving, so the forecasts that were made are kept.
+    """
+    made = sum(o.status != "skipped" for o in outcomes)
+    if made < len(outcomes) / 2:
+        raise SystemExit(f"Only {made} of {len(outcomes)} stations have a forecast")
+
+
 def main() -> None:
     now = datetime.now(UTC)
     model = load_current()
@@ -114,8 +125,7 @@ def main() -> None:
         outcomes = run(conn, model, now)
     for o in outcomes:
         print(f"  {o.station.name}, {o.station.city}: {o.status} ({o.detail})")
-    if all(o.status == "skipped" for o in outcomes):
-        raise SystemExit("No station could be forecast")
+    check_coverage(outcomes)
 
 
 if __name__ == "__main__":

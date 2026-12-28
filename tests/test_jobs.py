@@ -13,7 +13,7 @@ from aqi.ingest.clean import clean
 from aqi.ingest.openaq import IST, Station
 from aqi.ingest.weather import VARIABLES
 from aqi.jobs import daily_forecast, score_yesterday
-from aqi.jobs.daily_forecast import target_for
+from aqi.jobs.daily_forecast import Outcome, check_coverage, target_for
 from aqi.model.registry import load_current
 
 A = Station(-1, "Test A", "Delhi", 28.0, 77.0)
@@ -68,6 +68,18 @@ def statuses(outcomes):
 )
 def test_target_day(utc, target):
     assert target_for(pd.Timestamp(utc, tz="UTC").to_pydatetime()) == target
+
+
+@pytest.mark.parametrize("made", [0, 1, 4])
+def test_job_fails_when_most_stations_have_no_forecast(made):
+    outcomes = [Outcome(A, "saved" if i < made else "skipped", "") for i in range(10)]
+    with pytest.raises(SystemExit, match=f"Only {made} of 10"):
+        check_coverage(outcomes)
+
+
+def test_job_succeeds_when_half_the_stations_have_one():
+    # "kept" counts too: an earlier run already made that forecast.
+    check_coverage([Outcome(A, s, "") for s in ["saved", "kept", "skipped", "skipped"]])
 
 
 @pytest.mark.db
